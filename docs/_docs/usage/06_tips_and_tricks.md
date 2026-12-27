@@ -9,6 +9,7 @@ description: "Here you can find tips and tricks that can help you using the plug
 
 ## Table of Contents
 - [Keep state and logic separate](#keep-state-and-logic-separate)
+- [Reuse a character scene and its state chart](#reuse-a-character-scene-and-its-state-chart)
 - [Remember that events bubble up in the chart tree](#remember-that-events-bubble-up-in-the-chart-tree)
 - [Give everything meaningful names](#give-everything-meaningful-names)
 - [Use the built-in "Editor Description" feature](#use-the-built-in-editor-description-feature)
@@ -47,6 +48,69 @@ private void OnJumpEnabledStatePhysicsProcessing(float delta)
     }
 }
 ```
+
+## Reuse a character scene and its state chart
+
+If a player and several enemies share movement and animation logic, they can
+also share a scene containing a state chart. One way to organise this is to
+separate the character (the **pawn**) from the code that decides what it should
+do (the **controller**). The player controller reads input, while an enemy
+controller might use navigation or its own state chart. Both call the same
+methods on their pawn instead of implementing movement twice.
+
+For example, create a reusable `CharacterBody2D` scene with a collision
+shape and a visual. Add a `StateChart` named `MovementChart` (mark it as a
+scene-unique node). Give the chart a
+compound root with three atomic child states: Idle (initial), Walk and Run.
+From each state, add transitions to the other two states using the event names
+`idle`, `walk` and `run` for their respective destinations. Connect each
+state's `state_physics_processing` signal to the corresponding method below.
+The pawn does not need to read input or know which controller owns it.
+
+```gdscript
+extends CharacterBody2D
+
+@export var walk_speed: float = 100.0
+@export var run_speed: float = 200.0
+
+@onready var _chart: StateChart = %MovementChart
+
+var _direction: Vector2 = Vector2.ZERO
+
+
+func request_motion(direction: Vector2, running: bool) -> void:
+	_direction = direction.limit_length(1.0)
+	if _direction.is_zero_approx():
+		_chart.send_event(&"idle")
+	elif running:
+		_chart.send_event(&"run")
+	else:
+		_chart.send_event(&"walk")
+
+
+func _on_idle_state_physics_processing(_delta: float) -> void:
+	velocity = Vector2.ZERO
+	move_and_slide()
+
+
+func _on_walk_state_physics_processing(_delta: float) -> void:
+	velocity = _direction * walk_speed
+	move_and_slide()
+
+
+func _on_run_state_physics_processing(_delta: float) -> void:
+	velocity = _direction * run_speed
+	move_and_slide()
+```
+
+A controller calls `request_motion()` with the desired direction and whether
+to run, after the pawn is ready. This simple example uses top-down movement;
+a platformer might apply gravity or handle jumping in the pawn instead.
+Animation and sound can be connected to the state signals in the shared scene
+too. Instantiate that scene once for each character so that each character has
+its own state chart and runtime state. A controller can have a separate chart
+for decisions such as patrolling or chasing, but it does not need to duplicate
+the pawn's Idle, Walk and Run states.
 
 ## Remember that events bubble up in the chart tree
 
